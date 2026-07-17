@@ -5,53 +5,35 @@ import {
 	createQueue,
 	queueStore,
 } from '../qer/queue'
-import { getSpotify } from '../qer/spotify'
 import { cleanUpProcess } from '../qer/playbackHandler'
+import { requireAuth } from '../lib/auth'
 
 export const queueRouter = Router()
 
-queueRouter.post('/create', async (req, res) => {
-	const { api, profile } = await getSpotify(req)
-	if (!api || !profile) {
-		res.status(401).json({ msg: 'moro, kirjaudu sisää' })
-		return
-	}
-
+queueRouter.post('/create', requireAuth, async (req, res) => {
 	try {
-		const queue = await createQueue(api)
+		const queue = await createQueue(req.api)
 		const queueTracks = buildTrackQueue(queue)
-		res.status(200).json({ userId: profile.id, tracks: queueTracks })
-		return
+		res.status(200).json({ userId: req.profile.id, tracks: queueTracks })
 	} catch (error) {
 		console.error('Error creating queue:', error)
 		res.status(500).json({ error: 'Failed to create queue' })
-		return
 	}
 })
 
-queueRouter.post('/delete', async (req, res) => {
-	const { api, profile } = await getSpotify(req)
-	if (!api || !profile) {
-		res.status(401).json({ msg: 'moro, kirjaudu sisää' })
-		return
-	}
-	const deleted = queueStore.delete(profile.id)
-	cleanUpProcess(profile.id)
+queueRouter.post('/delete', requireAuth, (req, res) => {
+	const deleted = queueStore.delete(req.profile.id)
+	cleanUpProcess(req.profile.id)
 	res.json({ deleted })
 })
 
-queueRouter.post('/:id/set-user-queue', async (req, res) => {
-	const { api, profile } = await getSpotify(req)
-	if (!api || !profile) {
-		res.status(401).json({ msg: 'moro, kirjaudu sisää' })
-		return
-	}
-
-	const { id: queueId } = req.params
+queueRouter.post('/:id/set-user-queue', requireAuth, async (req, res) => {
+	const queueId = req.params.id!
 	const { trackIds } = req.body
 
 	if (
 		!Array.isArray(trackIds) ||
+		trackIds.length > 50 ||
 		trackIds.some((t) => typeof t !== 'string')
 	) {
 		res.status(400).json({ error: 'Invalid track IDs format' })
@@ -59,8 +41,8 @@ queueRouter.post('/:id/set-user-queue', async (req, res) => {
 	}
 
 	try {
-		const userId = profile.id
-		const tracks = trackIds.length ? await api.tracks.get(trackIds) : []
+		const userId = req.profile.id
+		const tracks = trackIds.length ? await req.api.tracks.get(trackIds) : []
 		const now = Date.now()
 		const updatedQueue = setUserQueue(
 			queueId,
@@ -77,11 +59,9 @@ queueRouter.post('/:id/set-user-queue', async (req, res) => {
 		const queueTracks = buildTrackQueue(updatedQueue)
 
 		res.status(200).json({ userId, tracks: queueTracks })
-		return
 	} catch (error) {
 		console.error('Error setting user queue:', error)
 		res.status(500).json({ error: 'Failed to set user queue' })
-		return
 	}
 })
 

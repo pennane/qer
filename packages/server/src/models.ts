@@ -1,13 +1,3 @@
-import 'express-session'
-
-declare module 'express-session' {
-	interface SessionData {
-		token?: string
-		displayName?: string
-		userId?: string
-	}
-}
-
 export type Track = {
 	spotifyId: string
 	uri: string

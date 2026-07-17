@@ -1,7 +1,5 @@
 import express from 'express'
-import session from 'express-session'
 import cors from 'cors'
-
 import cookieParser from 'cookie-parser'
 import { startPlaybackHandling } from './qer/playbackHandler'
 import { authRouter } from './routes/auth'
@@ -16,13 +14,6 @@ const corsOptions = {
 	optionsSuccessStatus: 204,
 }
 
-app.use(
-	session({
-		secret: config.SESSION_SECRET,
-		saveUninitialized: false,
-		resave: false,
-	}),
-)
 app.use(cors(corsOptions))
 app.use(express.json())
 app.use(cookieParser())
