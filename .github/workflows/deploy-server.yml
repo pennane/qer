@@ -22,11 +22,11 @@ jobs:
       - name: Install and build
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter server build
+          pnpm --filter ./packages/server build
 
       - name: Create deploy bundle
         run: |
-          pnpm deploy --filter server --prod --legacy /tmp/qer-server
+          pnpm deploy --filter ./packages/server --prod --legacy /tmp/qer-server
           cp -r packages/server/dist /tmp/qer-server/dist
           tar -czf /tmp/qer-server.tar.gz -C /tmp qer-server
 
