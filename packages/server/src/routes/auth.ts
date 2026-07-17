@@ -1,25 +1,14 @@
 import { Router } from 'express'
-import { getSpotify } from '../qer/spotify'
+import { requireAuth } from '../lib/auth'
 
 export const authRouter = Router()
 
-authRouter.post('/accept', async (req, res) => {
-	const { api } = await getSpotify(req, res)
-	if (!api) {
-		res.status(400).json({ error: 'bruh' })
-		return
-	}
+authRouter.post('/accept', requireAuth, (_req, res) => {
 	res.sendStatus(200)
 })
 
-authRouter.get('/me', async (req, res) => {
-	const { profile } = await getSpotify(req)
-	if (!profile) {
-		res.status(401).json({ msg: 'moro, kirjaudu sisää' })
-		return
-	}
-
-	res.json(profile)
+authRouter.get('/me', requireAuth, (req, res) => {
+	res.json(req.profile)
 })
 
 export default authRouter

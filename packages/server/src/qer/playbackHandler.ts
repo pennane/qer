@@ -7,99 +7,97 @@ const QUEUE_NEXT_TRESHOLD = 10000
 const SKIP_TO_NEXT_MS = 1200
 const TIME_TO_KEEP_INACTIVE_QUEUE = 1000 * 60 * 60
 
-const processStore = new Map<string, NodeJS.Timeout>()
-const scheduleStore = new Map<string, NodeJS.Timeout>()
+type Process = { interval: NodeJS.Timeout; scheduledTimeout?: NodeJS.Timeout }
+const processStore = new Map<string, Process>()
 
 function createProcess(id: string) {
 	console.log(`(${id}) Starting process`)
-	const interval = setInterval(async () => {
-		try {
-			if (scheduleStore.has(id)) return
+	const process: Process = {
+		interval: setInterval(async () => {
+			try {
+				if (process.scheduledTimeout) return
 
-			const queue = queueStore.get(id)
-			if (!queue) {
-				console.log(`(${id}) No queue found`)
-				cleanUpProcess(id)
-				return
-			}
-
-			const api = apiStore.get(id)
-
-			if (!api) {
-				console.log(`(${id}) Failed to get sdk`)
-				cleanUpProcess(id)
-				return
-			}
-
-			const queueTracks = buildTrackQueue(queue)
-
-			if (!queueTracks.length) {
-				console.log(`(${id}) Track queue is empty. Cleaning up process`)
-				cleanUpProcess(id)
-				return
-			}
-
-			const nextTrack = queueTracks[0]!
-
-			const currentTrack = await api.player.getCurrentlyPlayingTrack()
-
-			if (!currentTrack) {
-				popFirstUserTrack(queue.userId, nextTrack.userId)
-				console.log(
-					`(${id}) Failed to fetch current track (requested by ${nextTrack.userId})`,
-				)
-				return
-			}
-			if (!currentTrack.is_playing) {
-				console.log(`(${id}) Nothing playing currently`)
-				return
-			}
-
-			const timeToNext = Math.max(
-				currentTrack.item.duration_ms -
-					currentTrack.progress_ms -
-					SKIP_TO_NEXT_MS,
-				0,
-			)
-
-			if (timeToNext > QUEUE_NEXT_TRESHOLD) {
-				console.log(
-					`(${id}) Time to next track (${nextTrack.name}): ${timeToNext} ms (requested by ${nextTrack.userId})`,
-				)
-				return
-			}
-
-			console.log(
-				`(${id}) Scheduling next track (${nextTrack.name}) in ${timeToNext} ms (requested by ${nextTrack.userId})`,
-			)
-			const timeout = setTimeout(async () => {
-				try {
-					popFirstUserTrack(queue.userId, nextTrack.userId)
-					await api.player.startResumePlayback(
-						undefined as unknown as string,
-						undefined,
-						[nextTrack.uri],
-					)
-					console.log(
-						`(${id}) Playing next track (${nextTrack.name}) (requested by ${nextTrack.userId})`,
-					)
-				} catch (error) {
-					console.error(
-						`(${id}) Error playing track (${nextTrack.name}):`,
-						error,
-					)
-				} finally {
-					scheduleStore.delete(id)
+				const queue = queueStore.get(id)
+				if (!queue) {
+					console.log(`(${id}) No queue found`)
+					cleanUpProcess(id)
+					return
 				}
-			}, timeToNext)
 
-			scheduleStore.set(id, timeout)
-		} catch (error) {
-			console.error(`(${id}) Error processing playback:`, error)
-		}
-	}, PROCESS_INSPECT_INTERVAL)
+				const api = apiStore.get(id)
 
-	processStore.set(id, interval)
+				if (!api) {
+					console.log(`(${id}) Failed to get sdk`)
+					cleanUpProcess(id)
+					return
+				}
+
+				const queueTracks = buildTrackQueue(queue)
+
+				if (!queueTracks.length) {
+					console.log(`(${id}) Track queue is empty. Cleaning up process`)
+					cleanUpProcess(id)
+					return
+				}
+
+				const nextTrack = queueTracks[0]!
+
+				const currentTrack =
+					await api.player.getCurrentlyPlayingTrack()
+
+				if (
+					!currentTrack ||
+					!currentTrack.is_playing ||
+					!currentTrack.item
+				) {
+					console.log(`(${id}) No active playback`)
+					return
+				}
+
+				const timeToNext = Math.max(
+					currentTrack.item.duration_ms -
+						(currentTrack.progress_ms ?? 0) -
+						SKIP_TO_NEXT_MS,
+					0,
+				)
+
+				if (timeToNext > QUEUE_NEXT_TRESHOLD) {
+					console.log(
+						`(${id}) Time to next track (${nextTrack.name}): ${timeToNext} ms (requested by ${nextTrack.userId})`,
+					)
+					return
+				}
+
+				console.log(
+					`(${id}) Scheduling next track (${nextTrack.name}) in ${timeToNext} ms (requested by ${nextTrack.userId})`,
+				)
+				process.scheduledTimeout = setTimeout(async () => {
+					try {
+						await api.player.startResumePlayback(
+							undefined as unknown as string,
+							undefined,
+							[nextTrack.uri],
+						)
+						popFirstUserTrack(queue.userId, nextTrack.userId)
+						console.log(
+							`(${id}) Playing next track (${nextTrack.name}) (requested by ${nextTrack.userId})`,
+						)
+					} catch (error) {
+						console.error(
+							`(${id}) Error playing track (${nextTrack.name}):`,
+							error,
+						)
+					} finally {
+						process.scheduledTimeout = undefined
+					}
+				}, timeToNext)
+			} catch (error) {
+				console.error(`(${id}) Error processing playback:`, error)
+			}
+		}, PROCESS_INSPECT_INTERVAL),
+	}
+
+	processStore.set(id, process)
 }
 
 export function cleanUpProcess(id: string) {
@@ -111,10 +109,12 @@ export function cleanUpProcess(id: string) {
 		})) as NonEmptyList<QueueUser>
 	}
 	apiStore.delete(id)
-	clearInterval(processStore.get(id))
-	clearTimeout(scheduleStore.get(id))
+	const process = processStore.get(id)
+	if (process) {
+		clearInterval(process.interval)
+		clearTimeout(process.scheduledTimeout)
+	}
 	processStore.delete(id)
-	scheduleStore.delete(id)
 	console.log(`(${id}) Cleaned up process`)
 }
 
@@ -128,7 +128,7 @@ export function startPlaybackHandling() {
 		const now = Date.now()
 		queueStore.values().forEach((queue) => {
 			const queueTracks = buildTrackQueue(queue)
-			const interval = processStore.get(queue.userId)
+			const process = processStore.get(queue.userId)
 
 			if (!queueTracks.length) {
 				cleanUpProcess(queue.userId)
@@ -140,7 +140,7 @@ export function startPlaybackHandling() {
 				return
 			}
 
-			if (!interval) {
+			if (!process) {
 				createProcess(queue.userId)
 			}
 		})
