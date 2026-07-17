@@ -1,0 +1,14 @@
+[Unit]
+Description=Qer Server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/qer
+ExecStart=/usr/bin/node dist/index.js
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=/opt/qer/.env
+
+[Install]
+WantedBy=multi-user.target
