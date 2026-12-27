@@ -11,6 +11,7 @@ import { TrackSearch } from '../components/TrackSearchBar'
 import { fetchDeleteQueue, fetchQueue, fetchSetTracks } from '../api'
 import { Button } from '../components/Button'
 import { TrackItem } from '../components/TrackItem'
+import { countEvent } from '../visitStats'
 
 const Page = styled.div`
   display: flex;
@@ -104,6 +105,7 @@ export const QueuePage: FC = () => {
   }, [profile, tracks])
 
   const addToOwnQueue = (track: Track) => {
+    countEvent('queued a song')
     setQuery('')
     setQueueTracksMutation({
       queueId: id!,
